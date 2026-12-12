@@ -89,6 +89,25 @@ void rect(int x, int y, unsigned width, unsigned height) {
   }
 }
 
+/* Both endpoints are visible, so every intermediate pixel is visible too.
+ * Step a single pixel index along the longer axis. The strict comparison
+ * preserves the original choice of pixel when the error is exactly zero. */
+static void inside_line(int pixel, int major, int minor, int advance, int cross,
+                        int color) {
+  int error = major;
+  int rise = 2 * minor, run = 2 * major;
+  for (int left = major; left >= 0; left--) {
+    int offset = pixel >> 2, shift = (pixel & 3) * 2;
+    FRAMEBUFFER[offset] = (FRAMEBUFFER[offset] & ~(3 << shift)) | (color << shift);
+    pixel += advance;
+    error -= rise;
+    if (error < 0) {
+      pixel += cross;
+      error += run;
+    }
+  }
+}
+
 void line(int x, int y, int end_x, int end_y) {
   int color = ink(0);
   if (color < 0) {
@@ -102,6 +121,15 @@ void line(int x, int y, int end_x, int end_y) {
     end_y = ty;
   }
   int dx = abs(end_x - x), dy = end_y - y, step = x < end_x ? 1 : -1;
+  if ((unsigned)x < 160 && (unsigned)end_x < 160 && y >= 0 && end_y < 160) {
+    int pixel = 160 * y + x;
+    if (dx > dy) {
+      inside_line(pixel, dx, dy, step, 160, color);
+    } else {
+      inside_line(pixel, dy, dx, 160, step, color);
+    }
+    return;
+  }
   int error = dx > dy ? dx : -dy;
   int twice_x = 2 * dx, twice_y = 2 * dy;
   for (;;) {
