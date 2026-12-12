@@ -3,7 +3,6 @@
 #include "wasm4.h"
 #include "font.h"
 #include <stdlib.h>
-#include <string.h>
 #include <ziran_value.h>
 
 uint8_t w4_framebuffer[6400], w4_pads[4], w4_mouse_buttons, w4_flags, w4_netplay;
@@ -35,17 +34,25 @@ static void span(int x, int end, int y, int color) {
   if (end > 160) {
     end = 160;
   }
-  while (x < end && (x & 3)) {
-    point(x++, y, color);
+  if (x >= end) {
+    return;
   }
-  int bytes = (end - x) / 4;
-  if (bytes > 0) {
-    memset(&FRAMEBUFFER[y * 40 + x / 4], color * 85, bytes);
-    x += 4 * bytes;
+  /* Four pixels share a byte. Only the two boundary bytes can need a
+   * read-modify-write, including the case where they are the same byte. */
+  int first = 40 * y + (x >> 2), last = 40 * y + ((end - 1) >> 2);
+  int fill = color * 85;
+  int left = 255 << ((x & 3) * 2);
+  int right = 255 >> (((-end) & 3) * 2);
+  if (first == last) {
+    int mask = left & right;
+    FRAMEBUFFER[first] = (FRAMEBUFFER[first] & ~mask) | (fill & mask);
+    return;
   }
-  while (x < end) {
-    point(x++, y, color);
+  FRAMEBUFFER[first] = (FRAMEBUFFER[first] & ~left) | (fill & left);
+  for (int i = first + 1; i < last; i++) {
+    FRAMEBUFFER[i] = fill;
   }
+  FRAMEBUFFER[last] = (FRAMEBUFFER[last] & ~right) | (fill & right);
 }
 
 void hline(int x, int y, unsigned len) {
@@ -54,8 +61,14 @@ void hline(int x, int y, unsigned len) {
 
 void vline(int x, int y, unsigned len) {
   int color = ink(0), end = y + (int)len;
-  for (int i = y < 0 ? 0 : y; i < end && i < 160; i++) {
-    point(x, i, color);
+  if (color < 0 || (unsigned)x >= 160 || y >= 160 || end <= 0) {
+    return;
+  }
+  int shift = (x & 3) * 2, mask = ~(3 << shift), bits = color << shift;
+  int offset = 40 * (y < 0 ? 0 : y) + (x >> 2);
+  int limit = 40 * (end > 160 ? 160 : end);
+  for (; offset < limit; offset += 40) {
+    FRAMEBUFFER[offset] = (FRAMEBUFFER[offset] & mask) | bits;
   }
 }
 
@@ -90,18 +103,19 @@ void line(int x, int y, int end_x, int end_y) {
   }
   int dx = abs(end_x - x), dy = end_y - y, step = x < end_x ? 1 : -1;
   int error = dx > dy ? dx : -dy;
+  int twice_x = 2 * dx, twice_y = 2 * dy;
   for (;;) {
     point(x, y, color);
     if (x == end_x && y == end_y) {
       break;
     }
     int previous = error;
-    if (previous > -2 * dx) {
-      error -= 2 * dy;
+    if (previous > -twice_x) {
+      error -= twice_y;
       x += step;
     }
-    if (previous < 2 * dy) {
-      error += 2 * dx;
+    if (previous < twice_y) {
+      error += twice_x;
       y++;
     }
   }
@@ -152,20 +166,44 @@ void blitSub(const uint8_t *sprite, int x, int y, unsigned width, unsigned heigh
              unsigned src_x, unsigned src_y, unsigned stride, unsigned flags) {
   int rotate = flags & BLIT_ROTATE, bits = flags & BLIT_2BPP ? 2 : 1;
   int cols = rotate ? height : width, rows = rotate ? width : height;
-  for (int v = y < 0 ? -y : 0; v < rows && v + y < 160; v++) {
-    for (int u = x < 0 ? -x : 0; u < cols && u + x < 160; u++) {
-      unsigned sx = rotate ? width - 1 - v : u;
-      unsigned sy = rotate ? u : v;
-      if (flags & BLIT_FLIP_X) {
-        sx = width - 1 - sx;
+  if (x >= 160 || y >= 160 || cols <= 0 || rows <= 0 || x <= -cols || y <= -rows) {
+    return;
+  }
+  int left = x < 0 ? -x : 0, top = y < 0 ? -y : 0;
+  if (cols - 160 > -x) {
+    cols = 160 - x;
+  }
+  if (rows - 160 > -y) {
+    rows = 160 - y;
+  }
+  /* Rotation exchanges the source axes. Walk the clipped region using
+   * signed steps in the unsigned bit address space, including both flips. */
+  unsigned sx = rotate ? width - 1 - top : left;
+  unsigned sy = rotate ? left : top;
+  unsigned dx = 1, dy = stride;
+  if (flags & BLIT_FLIP_X) {
+    sx = width - 1 - sx;
+    dx = -dx;
+  }
+  if (flags & BLIT_FLIP_Y) {
+    sy = height - 1 - sy;
+    dy = -dy;
+  }
+  unsigned row = ((src_y + sy) * stride + src_x + sx) * bits;
+  unsigned across = (rotate ? dy : dx) * bits;
+  unsigned down = (rotate ? -dx : dy) * bits;
+  int colors = w4_colors, mask = (1 << bits) - 1;
+  for (int v = top; v < rows; v++) {
+    unsigned bit = row;
+    for (int u = left; u < cols; u++) {
+      int slot = (sprite[bit >> 3] >> (8 - bits - (bit & 7))) & mask;
+      int entry = (colors >> (slot * 4)) & 15;
+      if (entry) {
+        point(x + u, y + v, (entry - 1) & 3);
       }
-      if (flags & BLIT_FLIP_Y) {
-        sy = height - 1 - sy;
-      }
-      unsigned bit = ((src_y + sy) * stride + src_x + sx) * bits;
-      int slot = (sprite[bit / 8] >> (8 - bits - (bit & 7))) & ((1 << bits) - 1);
-      point(x + u, y + v, ink(slot));
+      bit += across;
     }
+    row += down;
   }
 }
 
@@ -175,7 +213,7 @@ void blit(const uint8_t *sprite, int x, int y, unsigned width, unsigned height,
 }
 
 void text(const char *str, int x, int y) {
-  int left = x;
+  int left = x, paper = ink(0), pen = ink(1);
   while (*str) {
     unsigned ch = (uint8_t)*str++;
     if (ch == 10) {
@@ -183,7 +221,14 @@ void text(const char *str, int x, int y) {
       x = left;
     } else {
       if (ch >= 32) {
-        blit(&w4_font[(ch - 32) * 8], x, y, 8, 8, BLIT_1BPP);
+        /* The font stores one complete row per byte, high bit first. */
+        int start = (ch - 32) * FONT_SIZE;
+        for (int row = 0; row < FONT_SIZE; row++) {
+          int bits = w4_font[start + row];
+          for (int col = 0; col < FONT_SIZE; col++) {
+            point(x + col, y + row, (bits & (128 >> col)) ? pen : paper);
+          }
+        }
       }
       x += 8;
     }
