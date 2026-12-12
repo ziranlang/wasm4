@@ -1,0 +1,22 @@
+{
+  "format": 1,
+  "name": "ziran/wasm4",
+  "description": "WASM-4 C cartridge drawing, input and playback for ZX.",
+  "entries": {
+    "index": {
+      "source": "index.ts",
+      "kind": "library"
+    }
+  },
+  "dependencies": {
+    "ziran/bytes": "9c34636c50681936a40b005a46e73193b224ae0c",
+    "ziran/love": "2a3a1f266523bb07a628d9dd40cc57519865e51a"
+  },
+  "hosts": {
+    "include": [
+      "wasm4.h",
+      "font.h",
+      "LICENSE"
+    ]
+  }
+}
