@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- Declare BSD-3-Clause for the Ziran implementation and retain the upstream ISC notice.
+
 - Draw lines with visible endpoints directly into the packed framebuffer without repeating clipping checks for each pixel.
 
 - Fill clipped spans by byte, step through transformed sprites without recalculating each coordinate, and read each font row once.

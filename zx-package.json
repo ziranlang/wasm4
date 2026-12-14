@@ -1,6 +1,7 @@
 {
   "format": 1,
   "name": "ziran/wasm4",
+  "license": "BSD-3-Clause",
   "description": "WASM-4 C cartridge drawing, input and playback for ZX.",
   "entries": {
     "index": {
