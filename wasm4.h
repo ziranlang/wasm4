@@ -33,11 +33,19 @@
 #define TONE_PAN_RIGHT 32
 #define TONE_NOTE_MODE 64
 
-/* ZX pointers address typed objects, not fixed WebAssembly addresses. */
-extern uint8_t w4_framebuffer[6400], w4_pads[4], w4_mouse_buttons, w4_flags, w4_netplay;
+/* ZX pointers refer to typed objects instead of fixed WebAssembly addresses.
+ * Both views share the same storage. Each little-endian word holds 16 pixels. */
+typedef union {
+  uint8_t bytes[6400];
+  uint32_t words[1600];
+} W4Framebuffer;
+
+extern W4Framebuffer w4_screen;
+extern uint8_t w4_pads[4], w4_mouse_buttons, w4_flags, w4_netplay;
 extern int16_t w4_mouse_x, w4_mouse_y;
 extern uint32_t w4_palette[4];
 extern uint16_t w4_colors;
+#define w4_framebuffer (w4_screen.bytes)
 #define FRAMEBUFFER w4_framebuffer
 #define PALETTE w4_palette
 #define DRAW_COLORS (&w4_colors)

@@ -35,3 +35,9 @@ Omit `start` from both lines when the game only exports `update`. Give each game
 - `diskw` replaces up to 1,024 bytes in the game save directory. `diskr` returns the number of bytes read. `trace` writes to the console.
 
 This is a C source target. It cannot load an existing `.wasm` binary. Register macros address ZX objects, so use the header instead of fixed memory addresses. Netplay, controllers three and four, the touch overlay and variadic `tracef` are unsupported.
+
+## Drawing and direct access
+
+`FRAMEBUFFER` is a 6,400-byte array. The low two bits of each byte hold its leftmost pixel. Drawing uses the same storage as 1,600 aligned, little-endian ZX words. A word holds 16 pixels and a row spans ten words. Cartridge writes are visible to the next drawing call. A sprite can read from the screen itself, so `blitSub` preserves the order of pixel reads and writes even when they overlap.
+
+The shared C cartridge implementation follows the [native](https://github.com/aduros/wasm4/blob/v2.7.1/runtimes/native/src/framebuffer.c) and [web](https://github.com/aduros/wasm4/blob/v2.7.1/runtimes/web/src/framebuffer.ts) drawing conventions of WASM-4 2.7.1. Clipping, palette masks and the system font belong here because they depend on the cartridge format. They run in the same ZX image on every host.

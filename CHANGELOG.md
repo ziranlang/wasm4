@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- Draw into aligned 16-pixel words and mask whole font rows while preserving direct byte access, clipping, transparency and overlapping sprite reads.
+
 - Declare BSD-3-Clause for the Ziran implementation and retain the upstream ISC notice.
 
 - Draw lines with visible endpoints directly into the packed framebuffer without repeating clipping checks for each pixel.

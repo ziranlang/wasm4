@@ -5,7 +5,8 @@
 #include <stdlib.h>
 #include <ziran_value.h>
 
-uint8_t w4_framebuffer[6400], w4_pads[4], w4_mouse_buttons, w4_flags, w4_netplay;
+W4Framebuffer w4_screen;
+uint8_t w4_pads[4], w4_mouse_buttons, w4_flags, w4_netplay;
 int16_t w4_mouse_x = 32767, w4_mouse_y = 32767;
 uint32_t w4_palette[4] = {0xe0f8cf, 0x86c06c, 0x306850, 0x071821};
 uint16_t w4_colors = 0x1203;
@@ -15,13 +16,18 @@ static int ink(int slot) {
   return entry ? (entry - 1) & 3 : -1;
 }
 
+/* Sixteen pixels fit in one aligned ZX slot. Callers clip before writing. */
+static void put_pixel(int pixel, int color) {
+  int offset = pixel >> 4, shift = (pixel & 15) * 2;
+  w4_screen.words[offset] =
+      (w4_screen.words[offset] & ~(3u << shift)) | ((uint32_t)color << shift);
+}
+
 static void point(int x, int y, int color) {
   if (color < 0 || (unsigned)x >= 160 || (unsigned)y >= 160) {
     return;
   }
-  int offset = 40 * y + (x >> 2);
-  int shift = (x & 3) * 2;
-  FRAMEBUFFER[offset] = (FRAMEBUFFER[offset] & ~(3 << shift)) | (color << shift);
+  put_pixel(160 * y + x, color);
 }
 
 static void span(int x, int end, int y, int color) {
@@ -37,22 +43,21 @@ static void span(int x, int end, int y, int color) {
   if (x >= end) {
     return;
   }
-  /* Four pixels share a byte. Only the two boundary bytes can need a
-   * read-modify-write, including the case where they are the same byte. */
-  int first = 40 * y + (x >> 2), last = 40 * y + ((end - 1) >> 2);
-  int fill = color * 85;
-  int left = 255 << ((x & 3) * 2);
-  int right = 255 >> (((-end) & 3) * 2);
+  /* Only the two boundary words can contain pixels outside the span. */
+  int first = 10 * y + (x >> 4), last = 10 * y + ((end - 1) >> 4);
+  uint32_t fill = color * 0x55555555u;
+  uint32_t left = 0xffffffffu << ((x & 15) * 2);
+  uint32_t right = 0xffffffffu >> (((-end) & 15) * 2);
   if (first == last) {
-    int mask = left & right;
-    FRAMEBUFFER[first] = (FRAMEBUFFER[first] & ~mask) | (fill & mask);
+    uint32_t mask = left & right;
+    w4_screen.words[first] = (w4_screen.words[first] & ~mask) | (fill & mask);
     return;
   }
-  FRAMEBUFFER[first] = (FRAMEBUFFER[first] & ~left) | (fill & left);
+  w4_screen.words[first] = (w4_screen.words[first] & ~left) | (fill & left);
   for (int i = first + 1; i < last; i++) {
-    FRAMEBUFFER[i] = fill;
+    w4_screen.words[i] = fill;
   }
-  FRAMEBUFFER[last] = (FRAMEBUFFER[last] & ~right) | (fill & right);
+  w4_screen.words[last] = (w4_screen.words[last] & ~right) | (fill & right);
 }
 
 void hline(int x, int y, unsigned len) {
@@ -64,11 +69,19 @@ void vline(int x, int y, unsigned len) {
   if (color < 0 || (unsigned)x >= 160 || y >= 160 || end <= 0) {
     return;
   }
-  int shift = (x & 3) * 2, mask = ~(3 << shift), bits = color << shift;
-  int offset = 40 * (y < 0 ? 0 : y) + (x >> 2);
-  int limit = 40 * (end > 160 ? 160 : end);
-  for (; offset < limit; offset += 40) {
-    FRAMEBUFFER[offset] = (FRAMEBUFFER[offset] & mask) | bits;
+  int shift = (x & 15) * 2;
+  uint32_t mask = ~(3u << shift), bits = (uint32_t)color << shift;
+  int offset = 10 * (y < 0 ? 0 : y) + (x >> 4);
+  int limit = 10 * (end > 160 ? 160 : end);
+  /* The same column mask applies to every complete group of four rows. */
+  for (; offset + 30 < limit; offset += 40) {
+    w4_screen.words[offset] = (w4_screen.words[offset] & mask) | bits;
+    w4_screen.words[offset + 10] = (w4_screen.words[offset + 10] & mask) | bits;
+    w4_screen.words[offset + 20] = (w4_screen.words[offset + 20] & mask) | bits;
+    w4_screen.words[offset + 30] = (w4_screen.words[offset + 30] & mask) | bits;
+  }
+  for (; offset < limit; offset += 10) {
+    w4_screen.words[offset] = (w4_screen.words[offset] & mask) | bits;
   }
 }
 
@@ -94,11 +107,13 @@ void rect(int x, int y, unsigned width, unsigned height) {
  * preserves the original choice of pixel when the error is exactly zero. */
 static void inside_line(int pixel, int major, int minor, int advance, int cross,
                         int color) {
+  uint32_t fill = color * 0x55555555u;
   int error = major;
   int rise = 2 * minor, run = 2 * major;
   for (int left = major; left >= 0; left--) {
-    int offset = pixel >> 2, shift = (pixel & 3) * 2;
-    FRAMEBUFFER[offset] = (FRAMEBUFFER[offset] & ~(3 << shift)) | (color << shift);
+    int offset = pixel >> 4;
+    uint32_t mask = 3u << ((pixel & 15) * 2);
+    w4_screen.words[offset] = (w4_screen.words[offset] & ~mask) | (fill & mask);
     pixel += advance;
     error -= rise;
     if (error < 0) {
@@ -223,11 +238,13 @@ void blitSub(const uint8_t *sprite, int x, int y, unsigned width, unsigned heigh
   int colors = w4_colors, mask = (1 << bits) - 1;
   for (int v = top; v < rows; v++) {
     unsigned bit = row;
+    int start = (y + v) * 160 + x;
     for (int u = left; u < cols; u++) {
       int slot = (sprite[bit >> 3] >> (8 - bits - (bit & 7))) & mask;
       int entry = (colors >> (slot * 4)) & 15;
       if (entry) {
-        point(x + u, y + v, (entry - 1) & 3);
+        /* Keep each write visible if the sprite itself points into FRAMEBUFFER. */
+        put_pixel(start + u, (entry - 1) & 3);
       }
       bit += across;
     }
@@ -240,21 +257,39 @@ void blit(const uint8_t *sprite, int x, int y, unsigned width, unsigned height,
   blitSub(sprite, x, y, width, height, 0, 0, width, flags);
 }
 
+/* Expand four high-bit-first font pixels to low-pair-first coverage masks. */
+static const uint32_t coverage[16] = {0x00, 0xc0, 0x30, 0xf0, 0x0c, 0xcc, 0x3c, 0xfc,
+                                      0x03, 0xc3, 0x33, 0xf3, 0x0f, 0xcf, 0x3f, 0xff};
+
 void text(const char *str, int x, int y) {
   int left = x, paper = ink(0), pen = ink(1);
+  uint32_t paper_mask = paper < 0 ? 0 : 0xffffu, pen_mask = pen < 0 ? 0 : 0xffffu;
+  uint32_t paper_bits = paper < 0 ? 0 : paper * 0x5555u;
+  uint32_t pen_bits = pen < 0 ? 0 : pen * 0x5555u;
   while (*str) {
     unsigned ch = (uint8_t)*str++;
     if (ch == 10) {
       y += 8;
       x = left;
     } else {
-      if (ch >= 32) {
-        /* The font stores one complete row per byte, high bit first. */
+      if (ch >= 32 && x > -8 && x < 160 && y > -8 && y < 160) {
         int start = (ch - 32) * FONT_SIZE;
-        for (int row = 0; row < FONT_SIZE; row++) {
+        int word = x < 0 ? -1 : x >> 4, shift = (x & 15) * 2;
+        for (int row = y < 0 ? -y : 0; row < FONT_SIZE && y + row < 160; row++) {
           int bits = w4_font[start + row];
-          for (int col = 0; col < FONT_SIZE; col++) {
-            point(x + col, y + row, (bits & (128 >> col)) ? pen : paper);
+          uint32_t drawn = coverage[bits >> 4] | (coverage[bits & 15] << 8);
+          uint32_t mask = (pen_mask & drawn) | (paper_mask & ~drawn);
+          uint32_t fill = (pen_bits & drawn) | (paper_bits & ~drawn);
+          int i = (y + row) * 10 + word;
+          if (word >= 0) {
+            w4_screen.words[i] =
+                (w4_screen.words[i] & ~(mask << shift)) | (fill << shift);
+          }
+          /* A clipped left edge lives entirely in the second word. */
+          if (shift > 16 && word < 9) {
+            int tail = 32 - shift;
+            w4_screen.words[i + 1] =
+                (w4_screen.words[i + 1] & ~(mask >> tail)) | (fill >> tail);
           }
         }
       }
