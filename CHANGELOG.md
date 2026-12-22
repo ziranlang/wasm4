@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- Run cartridges through shared window, input, audio PCM and persistent file providers without Lua or LÖVE image bodies.
+
 - Draw into aligned 16-pixel words and mask whole font rows while preserving direct byte access, clipping, transparency and overlapping sprite reads.
 
 - Declare BSD-3-Clause for the Ziran implementation and retain the upstream ISC notice.

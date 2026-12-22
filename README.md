@@ -2,9 +2,9 @@
 
 Write the game in C using the [WASM-4 API](https://wasm4.org/docs/reference/functions/).
 Ziran compiles the cartridge source and the drawing code into one `.zx` image.
-The player uses Ziran’s LÖVE module for the window, input, sound output and files.
+The C99 player uses the shared host window/input and audio PCM provider contracts. Cartridge images include neither Lua nor LÖVE module bodies. Saves use the persistent files workspace API.
 
-From the [Ziran checkout](https://git.waozi.xyz/ziran/ziran) with submodules initialized and the native LÖVE dependencies installed, try [Star Drift](https://git.waozi.xyz/ziran/ziran/src/branch/master/examples/wasm4).
+From the [Ziran checkout](https://git.waozi.xyz/ziran/ziran) with submodules initialized and the shared host/audio dependencies installed, try [Star Drift](https://git.waozi.xyz/ziran/ziran/src/branch/master/examples/wasm4).
 
 ```sh
 ./ziran build examples/wasm4/main.ts --target zx -o build/star-drift.zx

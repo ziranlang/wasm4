@@ -51,36 +51,15 @@ void w4_step(double dt) {
   zxv_call0(SERVICE("update"));
 }
 
-static void set_color(int index) {
-  unsigned rgb = PALETTE[index];
-  zxv_call3(SERVICE("color"), zxv_number(((rgb >> 16) & 255) / 255.0),
-            zxv_number(((rgb >> 8) & 255) / 255.0), zxv_number((rgb & 255) / 255.0));
-}
-
 void w4_draw(void) {
-  set_color(0);
-  zxv_call0(SERVICE("background"));
-  int current = 0;
-  for (int y = 0; y < 160; ++y) {
-    int start = 0, color = 0;
-    for (int x = 0; x <= 160;) {
-      int packed = x < 160 ? FRAMEBUFFER[40 * y + x / 4] : 0;
-      int index = (packed >> ((x & 3) * 2)) & 3;
-      if (index != color) {
-        if (color != 0) {
-          if (current != color) {
-            set_color(color);
-          }
-          current = color;
-          zxv_call3(SERVICE("span"), zxv_number(start), zxv_number(y),
-                    zxv_number(x - start));
-        }
-        start = x;
-        color = index;
-      }
-      x += (x % 4 == 0 && packed == index * 85) ? 4 : 1;
+  zx_value pixels = zxv_array();
+  for (int y = 0; y < 160; y++) {
+    for (int x = 0; x < 160; x++) {
+      unsigned index = (FRAMEBUFFER[40 * y + x / 4] >> ((x & 3) * 2)) & 3;
+      zxv_set(pixels, zxv_number(y * 160 + x), zxv_number((PALETTE[index] << 8) | 255));
     }
   }
+  zxv_call1(SERVICE("present"), pixels);
 }
 
 unsigned diskw(const void *src, unsigned size) {
