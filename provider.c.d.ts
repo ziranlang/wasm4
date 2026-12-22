@@ -1,6 +1,7 @@
 export function w4_play(
+  id: string,
   update: () => void,
-  start: (() => void) | undefined,
-  load: () => string | undefined,
-  save: (data: string) => boolean
+  start: (() => void) | undefined
 ): void;
+
+export function w4_close(): void;

@@ -2,10 +2,9 @@
  * stay behind the shared host and PCM contracts used by other C99 modules. */
 #include <zx.h>
 #include "wasm4.h"
-#include "../audio/pcm-client.h"
 #include <string.h>
 
-static double sounds[4];
+static zx_value game_name, audio_pump, audio_close, save_close;
 static unsigned char keys[512];
 static int running, mx, my, buttons;
 static double previous_frame;
@@ -36,77 +35,6 @@ static double mouseY(void) {
 
 static double mouseButton(double button) {
   return buttons & (1 << ((int)button - 1));
-}
-
-static zx_value samples(double length, double rate) {
-  (void)rate;
-  return zxv_record("length", zxv_number(length), "left", zxv_array(), "right",
-                    zxv_array());
-}
-
-static void left(zx_value data, double index, double value) {
-  zx_set(zx_get(data, "left"), index, value);
-}
-
-static void right(zx_value data, double index, double value) {
-  zx_set(zx_get(data, "right"), index, value);
-}
-
-/* Preserve the existing 12 kHz cartridge synthesizer while uploading the
- * shared audio service's 48 kHz interleaved stereo format in bounded chunks. */
-static double source(zx_value data, zx_value kind) {
-  (void)kind;
-  int length = zxv_as_number(zx_get(data, "length")) * 4;
-  double id = zx_audio_pcm_begin(length);
-  if (!id) {
-    zxv_throw(zxv_string("WASM-4 audio allocation failed"));
-  }
-  float block[2048];
-  zx_value l = zx_get(data, "left"), r = zx_get(data, "right");
-  for (int at = 0; at < length;) {
-    int n = length - at;
-    if (n > 1024) {
-      n = 1024;
-    }
-    for (int i = 0; i < n; i++) {
-      zx_value a = zx_get(l, (at + i) / 4), b = zx_get(r, (at + i) / 4);
-      block[2 * i] = zxv_is_number(a) ? zxv_as_number(a) : 0;
-      block[2 * i + 1] = zxv_is_number(b) ? zxv_as_number(b) : 0;
-    }
-    if (!zx_audio_pcm_write(id, at, block, n)) {
-      zxv_throw(zxv_string("WASM-4 audio upload failed"));
-    }
-    at += n;
-  }
-  return id;
-}
-
-static void play(double sound) {
-  for (int i = 0; i < 4; i++) {
-    if (!sounds[i]) {
-      sounds[i] = sound;
-      break;
-    }
-  }
-  zx_value req = zx_audio_command("play");
-  zx_set(req, "sound", sound);
-  zx_set(req, "volume", 1);
-  zx_set(req, "loop", zxv_boolean(0));
-  zx_value id = zx_get(zx_audio_request(req), "id");
-  if (!zxv_is_number(id) || !zxv_as_number(id)) {
-    zxv_throw(zxv_string("WASM-4 audio playback failed"));
-  }
-}
-
-static void stop(double sound) {
-  for (int i = 0; i < 4; i++) {
-    if (sounds[i] == sound) {
-      sounds[i] = 0;
-    }
-  }
-  zx_value req = zx_audio_command("unload");
-  zx_set(req, "id", sound);
-  zx_audio_request(req);
 }
 
 static void present(zx_value pixels) {
@@ -143,36 +71,43 @@ static zx_value frame(void) {
     }
   }
   if (!running) {
-    for (int i = 0; i < 4; i++) {
-      if (sounds[i]) {
-        stop(sounds[i]);
-      }
+    if (zxv_truth(audio_close)) {
+      zxv_call0(audio_close);
     }
+    if (zxv_truth(save_close)) {
+      zxv_call0(save_close);
+    }
+    audio_pump = audio_close = save_close = zxv_undefined();
     request("close", 0, 0, zxv_null());
     return zxv_undefined();
+  }
+  if (zxv_truth(audio_pump)) {
+    zxv_call0(audio_pump);
   }
   w4_step((now - previous_frame) / 1000);
   previous_frame = now;
   w4_draw();
+  if (zxv_truth(audio_pump)) {
+    zxv_call0(audio_pump);
+  }
   double delay = 1000.0 / 60 - (zxv_now() - now);
   zxv_method1(zxv_delay(zxv_number(delay > 1 ? delay : 1)), "then",
               zxv_callback(frame));
   return zxv_undefined();
 }
 
-static void w4_play(zx_value update, zx_value start, zx_value load, zx_value save) {
+static void w4_play(zx_value id, zx_value update, zx_value start) {
   memset(keys, 0, sizeof keys);
   buttons = mx = my = 0;
+  game_name = zxv_concat(zxv_string("wasm4-"), id);
+  audio_pump = audio_close = save_close = zxv_undefined();
   if (!zxv_truth(request("open", 640, 640, zxv_string("WASM-4")))) {
     zxv_throw(zxv_string("WASM-4 window could not open"));
   }
-  w4_mount(zxv_record("update", update, "load", load, "save", save, "key",
-                      zxv_callback(key), "mouseX", zxv_callback(mouseX), "mouseY",
-                      zxv_callback(mouseY), "mouseButton", zxv_callback(mouseButton),
-                      "samples", zxv_callback(samples), "left", zxv_callback(left),
-                      "right", zxv_callback(right), "present", zxv_callback(present),
-                      "source", zxv_callback(source), "play", zxv_callback(play),
-                      "stop", zxv_callback(stop)));
+  w4_mount(zxv_record("update", update, "key", zxv_callback(key), "mouseX",
+                      zxv_callback(mouseX), "mouseY", zxv_callback(mouseY),
+                      "mouseButton", zxv_callback(mouseButton), "present",
+                      zxv_callback(present)));
   previous_frame = zxv_now();
   running = 1;
   if (zxv_truth(start)) {
@@ -181,9 +116,15 @@ static void w4_play(zx_value update, zx_value start, zx_value load, zx_value sav
   frame();
 }
 
+/* Embedders can end playback through the same cleanup as a window close. */
+static void w4_close(void) {
+  running = 0;
+}
+
 static void zx_module_init(void) {
-  zxv_type_source("export declare function w4_play(update: () => void, start: (() => "
-                  "void) | undefined, load: () => string | undefined, save: (data: "
-                  "string) => boolean): void;\n");
+  zxv_type_source("export declare function w4_play(id: string, update: () => void, "
+                  "start: (() => void) | undefined): void;\n"
+                  "export declare function w4_close(): void;\n");
   zxv_export("w4_play", zxv_callback(w4_play));
+  zxv_export("w4_close", zxv_callback(w4_close));
 }

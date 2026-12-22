@@ -2,7 +2,7 @@
 
 ## [Unreleased]
 
-- Run cartridges through shared window, input, audio PCM and persistent file providers without Lua or LÖVE image bodies.
+- Link only the audio and save features each cartridge uses and omit the JSON codec, Lua and LÖVE.
 
 - Draw into aligned 16-pixel words and mask whole font rows while preserving direct byte access, clipping, transparency and overlapping sprite reads.
 
