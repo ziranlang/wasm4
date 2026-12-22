@@ -45,7 +45,15 @@ static void present(zx_value pixels) {
 
 #include "player.c"
 
-static zx_value frame(void) {
+static zx_value timer_error(zx_value state, zx_value error) {
+  (void)state;
+  zxv_throw(error);
+  return zxv_undefined();
+}
+
+static zx_value frame(zx_value state, zx_value result) {
+  (void)state;
+  (void)result;
   double now = zxv_now();
   while (1) {
     zx_value event = request("event", 0, 0, zxv_null());
@@ -91,8 +99,8 @@ static zx_value frame(void) {
     zxv_call0(audio_pump);
   }
   double delay = 1000.0 / 60 - (zxv_now() - now);
-  zxv_method1(zxv_delay(zxv_number(delay > 1 ? delay : 1)), "then",
-              zxv_callback(frame));
+  zxv_awaitable_react(zxv_delay(zxv_number(delay > 1 ? delay : 1)), zxv_callback(frame),
+                      zxv_callback(timer_error), zxv_undefined());
   return zxv_undefined();
 }
 
@@ -113,7 +121,7 @@ static void w4_play(zx_value id, zx_value update, zx_value start) {
   if (zxv_truth(start)) {
     zxv_call0(start);
   }
-  frame();
+  frame(zxv_undefined(), zxv_undefined());
 }
 
 /* Embedders can end playback through the same cleanup as a window close. */
