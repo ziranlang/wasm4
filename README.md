@@ -36,6 +36,38 @@ Omit `start` from both lines when the game only exports `update`. Give each game
 
 This is a C source target. It cannot load an existing `.wasm` binary. Register macros address ZX objects, so use the header instead of fixed memory addresses. Netplay, controllers three and four, the touch overlay and variadic `tracef` are unsupported.
 
+## Existing Linux saves
+
+The former LÖVE player stored `wasm4-ID.sav` in its LÖVE save directory. That directory is normally `$XDG_DATA_HOME/love/IDENTITY` (or `$HOME/.local/share/love/IDENTITY`); `IDENTITY` defaults to the source directory's final component unless configured by the app. The new player uses `$XDG_DATA_HOME/ziran/libraries/wasm4-ID/save` (or `$HOME/.local/share/ziran/libraries/wasm4-ID/save`). The game ID must stay the same. It is part of the files namespace, which permits lowercase letters, digits and hyphens, at most 64 characters including `wasm4-`.
+
+Close both players before migrating. Back up the old file, then copy it unchanged to the new location. The file is already hex-encoded: do not decode it or convert its text encoding. This example refuses an existing destination; if a new game has already created one, back up that file and move it aside first. Set `old` to the actual old save path and `id` to the ID passed to `play`:
+
+```sh
+old="$HOME/.local/share/love/IDENTITY/wasm4-my-game.sav"
+id=my-game
+data="${XDG_DATA_HOME:-$HOME/.local/share}"
+python3 - "$old" "$data/ziran/libraries/wasm4-$id/save" <<'PY'
+import os
+from pathlib import Path
+import sys
+
+source, target = map(Path, sys.argv[1:])
+with source.open('rb') as reader:
+    saved = reader.read(2049)
+if len(saved) > 2048 or len(saved) % 2 or any(
+    byte not in b'0123456789abcdefABCDEF' for byte in saved
+):
+    raise SystemExit('Not a WASM-4 hex save of at most 1,024 bytes')
+os.umask(0o077)
+target.parent.mkdir(parents=True, exist_ok=True)
+with target.open('xb') as writer:
+    writer.write(saved)
+print('Copied', len(saved) // 2, 'save bytes; original retained:', source)
+PY
+```
+
+This is an explicit offline copy. The player only accesses its files workspace and does not search old LÖVE directories. Migration has been tested with an isolated full-size save containing all byte values on native Linux. Browser save migration and persistence have not been verified.
+
 ## Drawing and direct access
 
 `FRAMEBUFFER` is a 6,400-byte array. The low two bits of each byte hold its leftmost pixel. Drawing uses the same storage as 1,600 aligned, little-endian ZX words. A word holds 16 pixels and a row spans ten words. Cartridge writes are visible to the next drawing call. A sprite can read from the screen itself, so `blitSub` preserves the order of pixel reads and writes even when they overlap.
