@@ -11,8 +11,8 @@
   },
   "dependencies": {
     "ziran/bytes": "088119b7cfea01cd8d94c22e28276c6c62181f70",
-    "ziran/love": "bca7ec0b3bd22c6eb83a3b6a564cd7004fe0a338",
-    "ziran/lua": "707b02390a5aec765632e5e9e1faf7ad2b8a57cf"
+    "ziran/love": "782b7627711ebbc3e83a12e379a05b0162f06218",
+    "ziran/lua": "9beecb1c172245d0c634fc3f46c0f55e651e419c"
   },
   "hosts": {
     "include": [
