@@ -10,10 +10,10 @@
     }
   },
   "dependencies": {
-    "ziran/audio": "5bb8c0a8fbc432b50a7df5ab4bd0dc0d04319a46",
+    "ziran/audio": "3e4a594da37c07081b5ca479e4d57036447855df",
     "ziran/bytes": "c4f58ca2c8ae17dc8f2f0b802d8868a25685c79c",
-    "ziran/files": "5ebd58674731b0bb8824572a3fd381b26fa18da8",
-    "ziran/host": "bfcf9fed4a898c50f3cc25f411642e868f57c030"
+    "ziran/files": "4cbc2200806e6418b0942bed1804d51cbcb1f5a5",
+    "ziran/host": "353fe353853ceb7a22e21cdd52ba218206067b59"
   },
   "hosts": {
     "include": [
