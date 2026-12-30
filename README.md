@@ -80,7 +80,7 @@ print('Copied', len(saved) // 2, 'save bytes; original retained:', source)
 PY
 ```
 
-This is an explicit offline copy. The player only accesses its files workspace and does not search old LÖVE directories. Migration has been tested with an isolated full-size save containing all byte values on native Linux. Browser save migration and persistence have not been verified.
+This is an explicit offline copy. The player only accesses its files workspace and does not search old LÖVE directories. Native Linux and Chromium tests cover a full-size save containing every byte value. In Chromium the test replaces the workspace save in IndexedDB while the cartridge is closed, then verifies that the cartridge reads it and that the replacement persists after closing.
 
 ## Drawing and direct access
 
